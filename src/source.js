@@ -129,6 +129,8 @@ async function fromLive(t, config, names) {
 function fromLiveShapes(data) {
   const out = { ...data };
   if (data["project-demand"]) out["project-demand"] = latestSubmissions(data["project-demand"]);
+  // Plan rows carry no team, so this keeps the latest discipline survey per quarter.
+  if (data["discipline-plan"]) out["discipline-plan"] = latestSubmissions(data["discipline-plan"]);
   const quarter = (out["project-demand"] ?? []).map((r) => r.quarter).sort().at(-1) ?? quarterOf(new Date());
   if (data.staffing) out.staffing = staffingFromSnapshot(data.staffing, quarter);
   if (data["expertise-assessments"]) out["expertise-assessments"] = assessmentsFromSupply(data["expertise-assessments"], quarter);
