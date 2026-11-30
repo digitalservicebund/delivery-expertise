@@ -23,6 +23,15 @@ test("the snapshot becomes one engineer per row, in their main team, without nam
   assert.ok(!JSON.stringify(rows).includes("@"));
 });
 
+test("a People Lead column, where the snapshot has one, names each engineer's people lead by pseudonym", () => {
+  const rows = staffingFromSnapshot([
+    person("a@ds.de", { "People Lead": "b@ds.de" }),
+    person("b@ds.de", { Level: "5", "People Lead": "outside@ds.de" }),
+  ], "2027-Q1");
+  // A lead outside the engineering staffing is no engineer the model could count, so stays blank.
+  assert.deepEqual(rows.map((r) => [r.person, r.people_lead]), [["P001", "P002"], ["P002", ""]]);
+});
+
 test("a tech lead in the project leadership team of their engagement is its engagement lead", () => {
   const rows = staffingFromSnapshot([
     person("a@ds.de", { "Roles in Team": "Tech Lead", "% Assignment in Team": "70" }),

@@ -16,8 +16,11 @@ const isEngineering = (department = "") => /^Engineering(\s*\/|$)/.test(departme
 // The ds-staffing snapshot, as pasted into the discipline sheet: active engineers only, each once, in the team
 // with their largest assignment. Emails and names stay behind; people become P001, P002, … in snapshot order.
 // Roles: a tech lead in their main team is its tech lead. A tech lead who is also in the project leadership team,
-// in any team of the same engagement, is the engagement's lead. People leads aren't in the snapshot.
+// in any team of the same engagement, is the engagement's lead. People leads come from a "People Lead" column (the
+// lead's email) where the snapshot has one; a lead outside the engineering staffing stays blank, as the model
+// can't place them.
 const hasRole = (r, role) => (r["Roles in Team"] ?? "").split(";").some((x) => x.trim().toLowerCase() === role);
+const pseudonym = (i) => `P${String(i + 1).padStart(3, "0")}`;
 export function staffingFromSnapshot(rows, quarter) {
   const active = rows.filter((r) => r.Status === "Active" && isEngineering(r.Department) && r.Email);
   const main = new Map();
@@ -25,16 +28,17 @@ export function staffingFromSnapshot(rows, quarter) {
     const best = main.get(r.Email);
     if (!best || Number(r["% Assignment in Team"]) > Number(best["% Assignment in Team"])) main.set(r.Email, r);
   }
+  const idOf = new Map([...main.keys()].map((email, i) => [email.toLowerCase(), pseudonym(i)]));
   const inEngagement = (r) => active.filter((x) => x.Email === r.Email && x.Engagement === r.Engagement);
   const leadsEngagement = (r) => hasRole(r, "tech lead") && inEngagement(r).some((x) => hasRole(x, "project leadership team"));
   return [...main.values()].map((r, i) => ({
     quarter,
-    person: `P${String(i + 1).padStart(3, "0")}`,
+    person: pseudonym(i),
     project: r.Engagement,
     team: teamName({ project: r.Engagement, team: r.Team }),
     level: r.Level,
     role: hasRole(r, "tech lead") ? "tech-lead" : "engineer",
-    people_lead: "",
+    people_lead: idOf.get((r["People Lead"] ?? "").trim().toLowerCase()) ?? "",
     engagement_lead: leadsEngagement(r) ? "yes" : "",
   }));
 }
