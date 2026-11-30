@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { rowsFromValues, valuesFromRows, tabRange, liveLayout, DEMAND_HEADER, latestSubmissions, headerUpdate } from "../src/sheets.js";
+import { rowsFromValues, valuesFromRows, tabRange, liveLayout, DEMAND_HEADER, latestSubmissions, headerUpdate, submissionSpans } from "../src/sheets.js";
 
 test("only each team's latest submission per quarter counts", () => {
   const row = (team, quarter, at, method) => ({ team, quarter, submitted_at: at, method });
@@ -61,4 +61,30 @@ test("rows round-trip through values", () => {
 test("tab names are quoted for A1 ranges", () => {
   assert.equal(tabRange("project-demand"), "'project-demand'");
   assert.equal(tabRange("it's"), "'it''s'");
+});
+
+test("a team's earlier rows for the quarter are found as row spans, last first", () => {
+  const values = [
+    ["quarter", "team", "method"],
+    ["2027-Q1", "A", "operative"],
+    ["2027-Q1", "A", "conceptual"],
+    ["2027-Q1", "B", "operative"],
+    ["2026-Q4", "A", "operative"],
+    ["2027-Q1", " A ", "strategic"],
+  ];
+  assert.deepEqual(submissionSpans(values, { quarter: "2027-Q1", team: "A" }), [{ start: 5, end: 6 }, { start: 1, end: 3 }]);
+  assert.deepEqual(submissionSpans(values, { quarter: "2027-Q2", team: "A" }), []);
+  assert.deepEqual(submissionSpans([], { quarter: "2027-Q1", team: "A" }), []);
+  assert.deepEqual(submissionSpans([["team"], ["A"]], { quarter: "2027-Q1", team: "A" }), []);
+});
+
+test("the submission just written is kept, by its submitted_at", () => {
+  const values = [
+    ["quarter", "team", "submitted_at"],
+    ["2027-Q1", "A", "2027-01-05T10:00:00Z"],
+    ["2027-Q1", "A", "2027-01-05T10:00:00Z"],
+    ["2027-Q1", "A", "2027-01-09T08:00:00Z"],
+    ["2027-Q1", "A", "2027-01-09T08:00:00Z"],
+  ];
+  assert.deepEqual(submissionSpans(values, { quarter: "2027-Q1", team: "A" }, "2027-01-09T08:00:00Z"), [{ start: 1, end: 3 }]);
 });

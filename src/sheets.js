@@ -18,13 +18,35 @@ export function valuesFromRows(rows) {
   return [header, ...rows.map((r) => header.map((h) => r[h] ?? ""))];
 }
 
-// The survey only ever appends, so a team that submits again has two sets of rows for the quarter.
-// Keeps only the set with the latest submitted_at for each team and quarter. ISO timestamps sort as text.
+// The survey replaces a team's rows when it submits again, but sheets from before that, or rows pasted by hand,
+// can hold several sets for a team and quarter. Keeps only the set with the latest submitted_at for each team and quarter. ISO timestamps sort as text.
 export function latestSubmissions(rows) {
   const key = (r) => `${r.team}\u0000${r.quarter}`;
   const latest = new Map();
   for (const r of rows) if ((r.submitted_at ?? "") > (latest.get(key(r)) ?? "")) latest.set(key(r), r.submitted_at);
   return rows.filter((r) => (r.submitted_at ?? "") === (latest.get(key(r)) ?? ""));
+}
+
+// The rows of a tab (values, header first) holding a team's answers for a quarter, as spans of 0-based sheet rows,
+// end exclusive, last span first: the order to delete them in without shifting the ones still to go.
+// Rows stamped with keep (a submitted_at) are left out: the submission just written. A tab without quarter and
+// team columns has nothing to match.
+export function submissionSpans(values, { quarter, team }, keep) {
+  const [header = [], ...body] = values;
+  const q = header.findIndex((h) => String(h).trim() === "quarter");
+  const t = header.findIndex((h) => String(h).trim() === "team");
+  const at = header.findIndex((h) => String(h).trim() === "submitted_at");
+  if (q < 0 || t < 0) return [];
+  const spans = [];
+  body.forEach((r, i) => {
+    if (String(r[q] ?? "").trim() !== quarter || String(r[t] ?? "").trim() !== team) return;
+    if (keep !== undefined && at >= 0 && String(r[at] ?? "").trim() === keep) return;
+    const row = i + 1;
+    const last = spans.at(-1);
+    if (last?.end === row) last.end = row + 1;
+    else spans.push({ start: row, end: row + 1 });
+  });
+  return spans.reverse();
 }
 
 // The live sheets' tabs. Survey sheets get header rows. The aggregate sheet gets one import formula per tab.

@@ -48,7 +48,7 @@ The portal's **Set up live sheets** button does the next three sections' tab wor
 
 ## Projects sheet
 
-One tab, `demand`, with this header row. The survey only ever appends rows. A team's latest submission for a quarter replaces its earlier ones, by `submitted_at`.
+One tab, `demand`, with this header row. When a team submits again for a quarter, the survey writes the new rows, then deletes its earlier rows for that quarter. Pages also read only each team's latest submission per quarter, by `submitted_at`, as a safety net for older duplicates.
 
 ```
 quarter | team | expertise | domain | method | people | coverage | support | specifics | comment | submitted_by | submitted_at | notes | areas | project_types | critical
@@ -60,7 +60,7 @@ A second tab, `teams`, says who answers for which team: `project | team | email 
 
 In live mode the survey finds out who is signed in and shows only the teams they have a role in. If that is one team, it is filled in for them. If it is none, they can't submit and are told to ask the discipline head. This is a convenience, not a lock: anyone with edit access to the sheet can still write any row by hand. Prototype mode has no teams list and offers every team in the dummy data.
 
-On submit, the survey appends its rows to `demand`, with the person's email in `submitted_by` and the time in `submitted_at`. Pages read only each team's latest submission per quarter. The `teams` tab never reaches the aggregate sheet, because it holds emails.
+On submit, the survey replaces the team's rows for the quarter in `demand`, with the person's email in `submitted_by` and the time in `submitted_at`. Pages read only each team's latest submission per quarter. The `teams` tab never reaches the aggregate sheet, because it holds emails.
 
 ## Discipline sheet
 

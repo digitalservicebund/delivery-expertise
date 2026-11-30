@@ -4,7 +4,7 @@
 // On submit it shows the rows the answers would add to the demand tab; live, it saves them.
 import { toCsv } from "./csv.js";
 import { load, currentMode, DATA_TABS, SHEET_LABEL } from "./source.js";
-import { whoAmI, appendRows, withSheet } from "./google.js";
+import { whoAmI, replaceSubmission, withSheet } from "./google.js";
 import { DEMAND_HEADER } from "./sheets.js";
 import { teamsOf, projectsByTeam } from "./teams.js";
 import { relevance, matches } from "./cloud.js";
@@ -600,15 +600,15 @@ reset();
 const resultNote = document.querySelector("#result p");
 const submitButton = form.querySelector("button[type=submit]");
 
-// Live: appends the answers to the projects sheet's demand tab, stamped with who and when.
-// Re-submitting appends again; only the latest submission per team and quarter counts when read.
+// Live: writes the answers to the projects sheet's demand tab, stamped with who and when.
+// Re-submitting replaces the team's rows for the quarter instead of adding a second set.
 async function save(rows) {
   if (!myTeams.some((t) => t.team === select.value)) throw new Error("You aren't listed for this team.");
   const at = new Date().toISOString();
   const stamped = rows.map((r) => ({ ...r, submitted_by: me, submitted_at: at }));
   const { config, token } = session;
   await withSheet(config, token, config.sheets.projects, SHEET_LABEL.projects,
-    () => appendRows(token, config.sheets.projects, "demand", DEMAND_HEADER, stamped));
+    () => replaceSubmission(token, config.sheets.projects, "demand", DEMAND_HEADER, stamped, { quarter: QUARTER, team: select.value }));
 }
 
 form.addEventListener("submit", async (ev) => {

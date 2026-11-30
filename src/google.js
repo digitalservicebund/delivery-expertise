@@ -1,7 +1,7 @@
 // Google sign-in and Sheets API calls, entirely in the browser, as the signed-in person.
 // Uses Google Identity Services' token model: a short-lived access token, no refresh token, no client secret.
 // The only scope is drive.file: the app reaches only files the person has handed to it once in Google Picker.
-import { rowsFromValues, valuesFromRows, tabRange, headerUpdate } from "./sheets.js";
+import { rowsFromValues, valuesFromRows, tabRange, headerUpdate, submissionSpans } from "./sheets.js";
 
 const API = "https://sheets.googleapis.com/v4/spreadsheets";
 export const SCOPE = "https://www.googleapis.com/auth/drive.file";
@@ -174,6 +174,24 @@ export async function appendRows(accessToken, sheetId, tab, header, rows) {
   await call(accessToken, `${API}/${sheetId}/values/${range}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`, {
     method: "POST", body: JSON.stringify({ values }),
   });
+}
+
+// Replaces a team's answers for a quarter: appends rows (all stamped with one submitted_at), then deletes the
+// team's other rows for match ({ quarter, team }). Appending first means a failure never loses answers: a failed
+// delete leaves both sets, and readers keep only the latest (latestSubmissions).
+export async function replaceSubmission(accessToken, sheetId, tab, header, rows, match) {
+  await appendRows(accessToken, sheetId, tab, header, rows);
+  const { sheets } = await call(accessToken, `${API}/${sheetId}?fields=sheets.properties(sheetId,title)`);
+  const sheet = sheets.find((s) => s.properties.title === tab);
+  if (!sheet) throw new Error(`The sheet has no “${tab}” tab.`);
+  const { values = [] } = await call(accessToken, `${API}/${sheetId}/values/${encodeURIComponent(tabRange(tab))}`);
+  const spans = submissionSpans(values, match, rows[0]?.submitted_at);
+  if (spans.length) {
+    const requests = spans.map(({ start, end }) => ({
+      deleteDimension: { range: { sheetId: sheet.properties.sheetId, dimension: "ROWS", startIndex: start, endIndex: end } },
+    }));
+    await call(accessToken, `${API}/${sheetId}:batchUpdate`, { method: "POST", body: JSON.stringify({ requests }) });
+  }
 }
 
 // Whether the signed-in person may edit a file. Throws a 404 ApiError when the file hasn't been handed to the
