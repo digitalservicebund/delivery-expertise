@@ -208,6 +208,25 @@ export const getForm = (accessToken, formId) => call(accessToken, `${FORMS_API}/
 export const updateForm = (accessToken, formId, requests) =>
   call(accessToken, `${FORMS_API}/${formId}:batchUpdate`, { method: "POST", body: JSON.stringify({ requests, includeFormInResponse: true }) });
 
+// Writes values (rows of cells) into one range of a tab, leaving the rest of the tab as it is. USER_ENTERED, so
+// numbers land as numbers: RAW stores "80" as text, which Sheets shows as '80.
+export const writeRange = (accessToken, sheetId, tab, range, values) =>
+  call(accessToken, `${API}/${sheetId}/values/${encodeURIComponent(`${tabRange(tab)}!${range}`)}?valueInputOption=USER_ENTERED`, {
+    method: "PUT", body: JSON.stringify({ values }),
+  });
+
+// One range's cells as stored: numbers as numbers, text as text (UNFORMATTED_VALUE), so text-for-number shows.
+export async function readRange(accessToken, sheetId, tab, range) {
+  const { values = [] } = await call(accessToken, `${API}/${sheetId}/values/${encodeURIComponent(`${tabRange(tab)}!${range}`)}?valueRenderOption=UNFORMATTED_VALUE`);
+  return values;
+}
+
+// Every tab's ID and title, with the charts on it (ID and title): for replacing charts rather than adding copies.
+export const sheetCharts = async (accessToken, sheetId) =>
+  (await call(accessToken, `${API}/${sheetId}?fields=sheets(properties(sheetId,title),charts(chartId,spec(title)))`)).sheets;
+export const updateSheet = (accessToken, sheetId, requests) =>
+  call(accessToken, `${API}/${sheetId}:batchUpdate`, { method: "POST", body: JSON.stringify({ requests }) });
+
 // tabs: names. Returns { rows: name -> rows, absent: names of tabs the sheet doesn't have }.
 // An absent tab reads as no rows; the caller decides whether that is an error.
 export async function readTabs(accessToken, sheetId, tabs) {
@@ -243,6 +262,8 @@ export async function setUpTabs(accessToken, sheetId, layout) {
   for (const [tab, spec] of Object.entries(layout)) {
     if (spec.formula) {
       writes.push({ range: `${tabRange(tab)}!A1`, values: [[spec.formula]] });
+      // More formulas beside the first, each in its own cell (spec.cells: cell -> formula).
+      for (const [cell, formula] of Object.entries(spec.cells ?? {})) writes.push({ range: `${tabRange(tab)}!${cell}`, values: [[formula]] });
       notes.push(`${tab}: import formula ${created.includes(tab) ? "added" : "updated"}`);
       continue;
     }

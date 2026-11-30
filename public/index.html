@@ -147,13 +147,15 @@
         display: block;
       }
       #buckets label,
-      #descriptions label {
+      #descriptions label,
+      #poll label {
         display: block;
         margin-top: 0.75rem;
         font-weight: 600;
       }
       #buckets textarea,
-      #descriptions textarea {
+      #descriptions textarea,
+      #poll textarea {
         display: block;
         box-sizing: border-box;
         width: 100%;
@@ -269,13 +271,17 @@
           tabs, header rows and imports the live sheets need. It never removes
           or overwrites answers. <strong>Set up IC form</strong> sets the
           self-assessment form's questions to the current top areas, keeping
-          existing questions so their answers stay in the same columns. All need
-          edit access.
+          existing questions so their answers stay in the same columns.
+          <strong>Set up offsite poll</strong> sets the poll form's three
+          questions, one section each, and the presentation sheet's tabs: the
+          Tech Leads' findings, the discipline plan, the poll answers and the
+          comparisons for the talk. All need edit access.
         </p>
         <div class="actions">
           <button type="button">Load dummy data</button>
           <button type="button">Set up live sheets</button>
           <button type="button">Set up IC form</button>
+          <button type="button">Set up offsite poll</button>
         </div>
         <output class="muted" aria-live="polite"></output>
         <section id="buckets" aria-labelledby="buckets-heading">
@@ -346,6 +352,44 @@
           </div>
           <output class="muted" aria-live="polite"></output>
           <div id="descriptions-proposed"></div>
+        </section>
+        <section id="poll" aria-labelledby="poll-heading">
+          <h3 id="poll-heading">Offsite poll answers</h3>
+          <p class="muted">
+            The poll's answers are free text. Answers naming an area or one of
+            its other names exactly are matched in the presentation sheet by
+            themselves. <strong>Read answers</strong> counts the rest, and
+            <strong>Ask Gemini</strong> copies a prompt asking it to map each
+            to an area and bucket. Paste its answer below and preview. Applying
+            writes the presentation sheet's <strong>mapping</strong> tab, which
+            its answers and comparisons use straight away. Answers keep
+            arriving: read and ask again as often as needed; earlier mappings
+            are kept. To rehearse, <strong>Add 70 dummy responses</strong>
+            fills the <strong>dummy-responses</strong> tab, which the answers,
+            comparisons, charts and Gemini mapping all include alongside real
+            answers. <strong>Clear dummy responses</strong> empties it again
+            before the talk.
+          </p>
+          <div class="actions">
+            <button type="button" id="poll-dummy">Add 70 dummy responses</button>
+            <button type="button" id="poll-clear">Clear dummy responses</button>
+            <button type="button" id="poll-read">Read answers</button>
+            <button type="button" id="poll-ask" disabled>Ask Gemini</button>
+          </div>
+          <label for="poll-answer">Gemini's answer</label>
+          <textarea
+            id="poll-answer"
+            rows="16"
+            placeholder="answer | area | bucket, one per line"
+          ></textarea>
+          <div class="actions">
+            <button type="button" id="poll-preview">Preview mapping</button>
+            <button type="button" id="poll-apply" hidden>
+              Apply this mapping
+            </button>
+          </div>
+          <output class="muted" aria-live="polite"></output>
+          <div id="poll-proposed"></div>
         </section>
       </section>
     </main>

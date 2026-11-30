@@ -9,6 +9,7 @@ The prototypes store everything in Google Sheets and a Google Form. There is no 
 | IC form | ICs, through Google Forms | Anyone at DigitalService can respond | Self-assessments and peer ratings |
 | IC responses sheet | The IC form | Discipline head only | Raw ratings, with emails |
 | Aggregate sheet | Formulas only | Everyone at DigitalService: view | Only what the visualisations need |
+| Poll form and presentation sheet | Engineers at the offsite; formulas and the portal's poll mapping | Form: anyone at DigitalService can respond. Sheet: discipline head only | Free-text poll answers, and the talk's findings and comparisons ([offsite-talk.md](offsite-talk.md)) |
 | Prototype sheet | The data generator, uploaded once per refresh | Same people as the Pages site: view | Dummy data, in the same tabs and columns as the live sources |
 
 ## Prototype and live mode

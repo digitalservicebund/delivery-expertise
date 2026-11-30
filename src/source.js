@@ -103,7 +103,7 @@ function signIn(clientId, ui) {
 }
 
 // What the Picker calls each sheet when asking for it.
-export const SHEET_LABEL = { prototype: "prototype data sheet", aggregate: "aggregate sheet", projects: "projects sheet", discipline: "discipline sheet", icResponses: "IC responses sheet" };
+export const SHEET_LABEL = { prototype: "prototype data sheet", aggregate: "aggregate sheet", projects: "projects sheet", discipline: "discipline sheet", icResponses: "IC responses sheet", presentation: "presentation sheet" };
 const readSheet = (config, t, sheet, tabs) =>
   withSheet(config, t, config.sheets[sheet], SHEET_LABEL[sheet], () => readTabs(t, config.sheets[sheet], tabs));
 

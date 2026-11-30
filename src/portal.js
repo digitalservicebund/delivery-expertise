@@ -2,13 +2,14 @@
 // dummy data, set up the live sheets' tabs and imports, and set up the IC form.
 import { generateDummyData } from "./dummy.js";
 import { bar, currentMode, loadConfig, DATA_TABS, SHEET_LABEL } from "./source.js";
-import { token, hasToken, canEdit, readTabs, readHeader, replaceTabs, appendRows, setUpTabs, withSheet, grantAll, tabTitles, getForm, updateForm } from "./google.js";
+import { token, hasToken, canEdit, readTabs, readHeader, replaceTabs, appendRows, setUpTabs, withSheet, grantAll, tabTitles, getForm, updateForm, sheetCharts, updateSheet, writeRange, readRange } from "./google.js";
 import { liveLayout } from "./sheets.js";
 import { FORM_INFO, formItems, formRequests, branchRequest, supplyFormula } from "./icform.js";
 import { readAreas, areaIssues, areasAfterGrouping, canonicalDemand, likelyDuplicates } from "./areas.js";
 import { formRows } from "./prefill.js";
 import { PROJECT_TYPE_HEADER, PROJECT_TYPE_SEED, readProjectTypes, projectTypeIssues, dummyProjectTypes, parseTypeAreas, typesAfterGrouping, typeAreaChanges } from "./projecttypes.js";
 import { descriptionItems, descriptionPrompt, parseDescriptions, descriptionChanges, withDescriptions, withLevels } from "./descriptions.js";
+import { POLL_INFO, SETTINGS_HEADER, pollItems, presentationLayout, settingsRows, latestQuarter, pollAnswers, unmatched, mappingPrompt, parseMapping, mappingAfter, mappingChanges, chartRequests, CHARTS_TAB, dummyResponses, DUMMY_TAB, DUMMY_HEADER, leadershipDemand, LEADERSHIP_TAB, WEIGHTS_TAB, WEIGHTS_RANGE, WEIGHTS_HEADER, weightValues, weightsAsText, DEFAULT_WEIGHTS } from "./poll.js";
 import { compareBuckets, bucketPrompt, parseBuckets, readBuckets, areasToGroup, pending, bucketNames, nextHistory, aliasesOf, inferHistory, bucketsWithoutExamples, bucketRowsAfter, areaDemand, areaCritical, bucketGaps, splitFamilies, fixPrompt, typeDemand, BUCKET_COUNT } from "./buckets.js";
 
 const mode = await currentMode();
@@ -57,14 +58,15 @@ async function loadDummyData(config, t) {
   status.replaceChildren(`Done: ${total} rows in ${DATA_TABS.length} tabs.`);
 }
 
-// The tab the IC form writes to. Its name depends on the form owner's language.
-async function responsesTab(config, t) {
-  const id = config.sheets.icResponses;
-  const tabs = [...await withSheet(config, t, id, SHEET_LABEL.icResponses, () => tabTitles(t, id))];
+// The tab a form writes to in a sheet: the IC form's in the IC responses sheet, the poll's in the presentation
+// sheet. Its name depends on the form owner's language.
+async function responsesTab(config, t, sheet = "icResponses", form = "IC form") {
+  const id = config.sheets[sheet];
+  const tabs = [...await withSheet(config, t, id, SHEET_LABEL[sheet], () => tabTitles(t, id))];
   // Re-linking a form adds a new tab ("Form responses 2") and leaves the old one behind: the highest number is current.
   const number = (name) => Number(name.match(/(\d+)\s*$/)?.[1] ?? 0);
   const tab = tabs.filter((name) => /^(Form responses|Formularantworten)/i.test(name)).sort((a, b) => number(b) - number(a))[0];
-  if (!tab) throw new Error(`The IC responses sheet has no form responses tab (found: ${tabs.join(", ")}). Link the IC form to it first.`);
+  if (!tab) throw new Error(`The ${SHEET_LABEL[sheet]} has no form responses tab (found: ${tabs.join(", ")}). Link the ${form} to it first.`);
   return tab;
 }
 
@@ -192,6 +194,85 @@ async function setUpIcForm(config, t) {
   ].map((l) => Object.assign(document.createElement("li"), { textContent: l })));
   status.replaceChildren("Done.", list, "Google allows these only by hand, in ", open,
     ": restrict responses to DigitalService, allow response editing, and link responses to the IC responses sheet. Then run Set up live sheets for the supply counts.");
+}
+
+// The offsite poll (docs/offsite-talk.md): brings the poll form in line with pollItems(), and sets up the
+// presentation sheet's imports from the aggregate sheet and the formulas behind the talk's findings and comparisons.
+async function setUpPoll(config, t) {
+  const id = config.surveyFormId;
+  const sheet = config.sheets.presentation;
+  if (!id || !sheet) throw new Error("config.js needs surveyFormId and sheets.presentation.");
+  await grantAll(config, t, ["presentation", "aggregate"].map((s) => ({ id: config.sheets[s], label: SHEET_LABEL[s] })));
+  status.replaceChildren("Reading the poll form…");
+  const form = await withSheet(config, t, id, "poll form", () => getForm(t, id), "FORMS");
+  status.replaceChildren("Updating the questions…");
+  const { form: updated } = await updateForm(t, id, [
+    { updateFormInfo: { info: POLL_INFO, updateMask: "title,description" } },
+    ...formRequests(form.items ?? [], pollItems()),
+  ]);
+  let email = "Email collection: off.";
+  try {
+    await updateForm(t, id, [{ updateSettings: { settings: { emailCollectionType: "DO_NOT_COLLECT" }, updateMask: "emailCollectionType" } }]);
+  } catch {
+    email = "Email collection: couldn't be turned off through the API, turn it off in Settings → Responses.";
+  }
+  const lines = [`Poll form: ${updated.items.length} items in three sections.`, email];
+  // The quarter the findings are for: the latest the Tech Leads answered for. Written once; edit it in the tab.
+  const { rows } = await withSheet(config, t, sheet, SHEET_LABEL.presentation, () => readTabs(t, sheet, ["settings"]));
+  if (!rows.settings.length) {
+    const { rows: agg } = await readTabs(t, config.sheets.aggregate, ["demand"]);
+    const quarter = latestQuarter(agg.demand);
+    await replaceTabs(t, sheet, { settings: settingsRows(quarter) });
+    lines.push(`presentation sheet, settings: quarter ${quarter || "(none found, fill it in)"}, the top 5 buckets count as the projects' list. Change either there.`);
+  } else lines.push(`presentation sheet, settings: kept as they are (${SETTINGS_HEADER.join(", ")}).`);
+  // Level weights, in the settings tab beside the other settings: written once, then the discipline heads' to edit.
+  // Weights edited in the level-weights tab earlier versions used are carried over.
+  const settingsHeader = await readHeader(t, sheet, "settings");
+  // Weights stored as text (an earlier version wrote them so, shown as '80) are reset to the starting values.
+  const stored = await readRange(t, sheet, "settings", WEIGHTS_RANGE);
+  if (weightsAsText(stored)) {
+    await writeRange(t, sheet, "settings", WEIGHTS_RANGE, weightValues(DEFAULT_WEIGHTS));
+    lines.push(`presentation sheet, settings: level weights were stored as text, so reset to the starting values as numbers in ${WEIGHTS_RANGE}.`);
+  } else if (settingsHeader[3] !== WEIGHTS_HEADER[0]) {
+    const { rows: old } = await readTabs(t, sheet, [WEIGHTS_TAB]);
+    const weights = old[WEIGHTS_TAB].length ? old[WEIGHTS_TAB] : DEFAULT_WEIGHTS;
+    await writeRange(t, sheet, "settings", WEIGHTS_RANGE, weightValues(weights));
+    lines.push(`presentation sheet, settings: level weights added in ${WEIGHTS_RANGE} (${old[WEIGHTS_TAB].length ? `from the ${WEIGHTS_TAB} tab, which you can now delete` : "a guess at how each level spends its week"}). Adjust them there; each row should sum to 100.`);
+  } else lines.push("presentation sheet, settings: level weights kept as they are.");
+  // Leadership roles as demand per working method, from the staffing snapshot and the plan. Counts only; worked out
+  // here with the discipline survey's own rules, as a formula couldn't. Refreshed on every run.
+  status.replaceChildren("Working out leadership roles…");
+  const { rows: settingRows } = await readTabs(t, sheet, ["settings"]);
+  const quarter = settingRows.settings.find((r) => r.setting === "quarter")?.value ?? "";
+  const disc = config.sheets.discipline;
+  const { rows: discRows } = await withSheet(config, t, disc, SHEET_LABEL.discipline, () => readTabs(t, disc, ["staffing", "plan"]));
+  const leadership = leadershipDemand(discRows.staffing, discRows.plan, quarter);
+  await replaceTabs(t, sheet, { [LEADERSHIP_TAB]: leadership });
+  lines.push(`presentation sheet, leadership: people leads ${leadership.map((r) => `${r.method} ${r.people_leads}`).join(", ")}; tech leads ${leadership.map((r) => `${r.method} ${r.tech_leads}`).join(", ")}; each counted as 10% of a person (for ${quarter}).`);
+  let responses = null;
+  try {
+    responses = await responsesTab(config, t, "presentation", "poll form");
+    lines.push(`presentation sheet: answers read from the “${responses}” tab.`);
+  } catch (err) {
+    lines.push(`presentation sheet, answers: dummy responses only for now. ${err.message} Then run this again.`);
+  }
+  status.replaceChildren("Setting up the presentation sheet…");
+  const notes = await setUpTabs(t, sheet, presentationLayout(config.sheets.aggregate, responses, config.sheets.discipline));
+  lines.push(...notes.map((n) => `presentation sheet, ${n}`));
+  status.replaceChildren("Adding the charts…");
+  const { rows: chartRows } = await readTabs(t, sheet, [CHARTS_TAB]);
+  const charts = chartRequests(await sheetCharts(t, sheet), chartRows[CHARTS_TAB]);
+  if (charts.requests.length) await updateSheet(t, sheet, charts.requests);
+  // Written after the charts, so a failed update leaves the record as it was and the next run tries again.
+  await replaceTabs(t, sheet, { [CHARTS_TAB]: charts.rows });
+  lines.push(`presentation sheet: ${charts.requests.filter((r) => r.addChart).length} charts made, ${charts.kept} unchanged and left as they are (with any styling done by hand, such as a transparent background).`);
+  const link = (href, textContent) => Object.assign(document.createElement("a"), { href, target: "_blank", rel: "noopener", textContent });
+  status.replaceChildren("Done.", listOf(lines),
+    "By hand, in ", link(`https://docs.google.com/forms/d/${id}/edit#settings`, "the form's settings"),
+    ": link responses to the presentation sheet, keep “View results summary” off, and limit to 1 response if you like. Then open the ",
+    link(`https://docs.google.com/spreadsheets/d/${sheet}/edit`, SHEET_LABEL.presentation),
+    ", click a cell showing #REF! and choose Allow access. Poll link for the slide: ",
+    link(config.surveyForm ?? updated.responderUri, config.surveyForm ?? updated.responderUri), ".");
 }
 
 // Top areas: shows the current buckets and prompts when areas are ungrouped or the grouping is a quarter old.
@@ -399,15 +480,105 @@ async function applyDescriptions(config, t) {
 action(descPreview, "Could not preview the descriptions.", previewDescriptions, descStatus);
 action(descApply, "Could not save the descriptions.", applyDescriptions, descStatus);
 
+// Poll answers: a third Gemini workflow, the same copy-and-paste way. Gemini maps the poll's free-text answers that
+// name no area exactly to an area and bucket; applying writes the presentation sheet's mapping tab, which its
+// answers tab reads. Always the live areas: the poll is real. Answers keep arriving, so reading is a button of its own.
+const pollBox = document.getElementById("poll");
+const pollStatus = pollBox.querySelector("output");
+const [pollRead, pollAsk, pollPreview, pollApply] = ["read", "ask", "preview", "apply"].map((k) => document.getElementById(`poll-${k}`));
+const pollAnswer = document.getElementById("poll-answer");
+const pollProposed = document.getElementById("poll-proposed");
+let pollState = null;
+
+// The form's responses tab, or null while the form isn't linked: dummy responses alone can then be tried out.
+const pollResponsesTab = (config, t) => responsesTab(config, t, "presentation", "poll form").catch(() => null);
+
+// Real and dummy responses together, as the presentation sheet's answers tab reads them.
+async function readPoll(config, t) {
+  const id = config.sheets.presentation;
+  const tab = await pollResponsesTab(config, t);
+  const [{ rows }, { catalogue, list, names }] = await Promise.all([
+    withSheet(config, t, id, SHEET_LABEL.presentation, () => readTabs(t, id, [...(tab ? [tab] : []), DUMMY_TAB, "mapping"])),
+    readBucketTabs(config, t),
+  ]);
+  // Only the buckets tab's buckets, as the presentation sheet counts: a bucket left only on some area row is stale.
+  const listed = list.map((r) => r.bucket?.trim()).filter(Boolean);
+  const buckets = listed.length ? listed : names;
+  const responses = [...(tab ? rows[tab] : []), ...rows[DUMMY_TAB]];
+  const answers = pollAnswers(responses);
+  const asked = unmatched(answers, catalogue, buckets);
+  pollState = { catalogue, buckets, mapping: rows.mapping, asked, prompt: mappingPrompt(asked, { catalogue, buckets, mapping: rows.mapping }) };
+  pollAsk.disabled = !asked.length;
+  const mapped = asked.filter((a) => rows.mapping.some((m) => m.answer?.trim().toLowerCase() === a.toLowerCase())).length;
+  const dummies = rows[DUMMY_TAB].length ? ` (${rows[DUMMY_TAB].length} of them dummy)` : "";
+  pollStatus.replaceChildren(`${responses.length} responses${dummies}, ${answers.length} different answers: ${answers.length - asked.length} name an area exactly, ${mapped} mapped before, ${asked.length - mapped} not mapped yet.`
+    + (asked.length ? " Ask Gemini to map them." : ""));
+}
+
+pollAsk.addEventListener("click", () => askGemini(pollState.prompt, pollStatus, pollProposed));
+
+async function previewPoll(config, t) {
+  if (!pollState) await readPoll(config, t);
+  const parsed = parseMapping(pollAnswer.value, pollState);
+  pollApply.hidden = true;
+  if (parsed.errors.length) {
+    pollProposed.replaceChildren(listOf(parsed.errors));
+    return pollStatus.replaceChildren("This answer can't be used as it is. Fix the lines above in the answer, or ask Gemini again:");
+  }
+  const changes = mappingChanges(pollState.mapping, parsed.rows);
+  pollState.parsed = parsed;
+  pollApply.hidden = !changes.length;
+  pollStatus.replaceChildren(changes.length ? `${changes.length} answer${changes.length > 1 ? "s" : ""} would be mapped.` : "The mapping stays as it is.");
+  pollProposed.replaceChildren(
+    ...(changes.length ? [listOf(changes)] : []),
+    ...(parsed.missing.length ? [el("p", `Not in Gemini's answer, so not mapped: ${parsed.missing.join(", ")}.`)] : []),
+  );
+}
+
+async function applyPoll(config, t) {
+  const id = config.sheets.presentation;
+  await withSheet(config, t, id, SHEET_LABEL.presentation, () => replaceTabs(t, id, { mapping: mappingAfter(pollState.mapping, pollState.parsed.rows) }));
+  pollApply.hidden = true;
+  pollAnswer.value = "";
+  pollProposed.replaceChildren();
+  await readPoll(config, t);
+  pollStatus.prepend("Saved: the presentation sheet's answers and comparisons now use it. ");
+}
+
+// Dummy responses: 70 simulated ones in their own tab, which the answers tab reads alongside the real ones. Adding
+// replaces earlier dummies; clearing leaves the tab with just its header, so the answers formula keeps working.
+async function writeDummies(config, t, rows) {
+  const id = config.sheets.presentation;
+  await withSheet(config, t, id, SHEET_LABEL.presentation, () => replaceTabs(t, id, { [DUMMY_TAB]: rows }));
+}
+async function addDummies(config, t) {
+  const { catalogue } = await readBucketTabs(config, t);
+  await writeDummies(config, t, dummyResponses(catalogue, 70, Date.now() % 100000));
+  await readPoll(config, t);
+  pollStatus.prepend("Added 70 dummy responses. ");
+}
+async function clearDummies(config, t) {
+  await writeDummies(config, t, [Object.fromEntries(DUMMY_HEADER.map((h) => [h, ""]))]);
+  await readPoll(config, t);
+  pollStatus.prepend("Dummy responses cleared. Mappings Gemini made for them stay in the mapping tab, harmless; clear its rows by hand if you like. ");
+}
+action(document.getElementById("poll-dummy"), "Could not add the dummy responses.", addDummies, pollStatus);
+action(document.getElementById("poll-clear"), "Could not clear the dummy responses.", clearDummies, pollStatus);
+
+action(pollRead, "Could not read the poll answers.", readPoll, pollStatus);
+action(pollPreview, "Could not preview the mapping.", previewPoll, pollStatus);
+action(pollApply, "Could not save the mapping.", applyPoll, pollStatus);
+
 // The set-up panel is for discipline heads only: whoever may edit the discipline sheet, as Google says. That is
 // its owner and anyone it's shared with for editing, with no list to keep. Everyone else sees only the prototypes.
 // The sheets' own sharing still decides what any action may do; this only keeps the buttons out of the way.
 const access = document.getElementById("head-access");
 const accessNote = access.querySelector("output");
-const [dummy, live, form] = panel.querySelectorAll(":scope > .actions button");
+const [dummy, live, form, poll] = panel.querySelectorAll(":scope > .actions button");
 action(dummy, "Could not load the dummy data.", loadDummyData);
 action(live, "Could not set up the live sheets.", setUpLiveSheets);
 action(form, "Could not set up the IC form.", setUpIcForm);
+action(poll, "Could not set up the offsite poll.", setUpPoll);
 
 const isHead = async (config, t, { ask }) => {
   const id = config.sheets.discipline;
