@@ -399,30 +399,39 @@ export const ENGAGEMENT = "Engagement";
 // Tech leadership for one quarter, one row per requirement:
 //   every team that answered the survey needs one tech lead: conceptual for up to 3 people, strategic for 4 and more
 //   an engagement with several teams also needs one comprehensive engagement lead, on top of the team leads
-// The discipline head's targets (subject: team, or "<project> / Engagement") override the method.
-// A team is covered when someone on it has the tech-lead role; an engagement when someone on it is flagged as its
-// engagement lead (in live data: a tech lead who is also in the project leadership team). A lead at the level the
-// working method needs makes it well covered; one below that level only covered but fragile. A lead without a
-// known level is trusted. No lead: undersupplied.
+// The discipline head's targets (subject: team, or "<project> / Engagement") replace the default: any number of
+// tech leads per working method (co-leads), or none. targets: team -> [{ method, count }].
+// Leads are the team's tech-lead roles; for an engagement, those flagged as its engagement lead (in live data: a
+// tech lead who is also in the project leadership team). They fill the requirements most senior first. A requirement
+// whose leads are all at its level is well covered; one with a lead below it only covered but fragile. A lead
+// without a known level is trusted. Too few leads: undersupplied.
+const leadLevel = (r) => Number(r.level) || Infinity; // unknown level: trusted
+function techLeadRows(quarter, team, requirements, leads) {
+  const free = [...leads].sort((a, b) => leadLevel(b) - leadLevel(a));
+  return requirements
+    .filter((q) => q.count > 0 && METHODS[q.method])
+    .sort((a, b) => METHODS[b.method] - METHODS[a.method])
+    .map(({ method, count }) => {
+      const level = METHODS[method];
+      const taken = free.splice(0, count);
+      const full = taken.length === count;
+      const status = full ? (taken.some((r) => leadLevel(r) < level) ? "fragile" : "covered") : undefined;
+      return { quarter, team, expertise: TECH_LEAD, method, people: String(count), level, quantity: count, coverage: full ? "adequate" : "under", status };
+    });
+}
 function techLeadDemand(quarter, staffed, demanding, targets) {
-  const row = (team, method, leads) => {
-    const level = METHODS[method];
-    const known = leads.map((r) => Number(r.level)).filter((l) => l > 0);
-    const below = known.length === leads.length && Math.max(...known) < level;
-    const status = leads.length ? (below ? "fragile" : "covered") : undefined;
-    return { quarter, team, expertise: TECH_LEAD, method, people: "1", level, quantity: 1, coverage: leads.length ? "adequate" : "under", status };
-  };
-  const teamRows = [...demanding].map((team) => {
+  const teamRows = [...demanding].flatMap((team) => {
     const members = staffed.filter((r) => r.team === team);
-    return row(team, targets.get(team) ?? (members.length <= 3 ? "conceptual" : "strategic"), members.filter((r) => r.role === "tech-lead"));
+    const fallback = [{ method: members.length <= 3 ? "conceptual" : "strategic", count: 1 }];
+    return techLeadRows(quarter, team, targets.get(team) ?? fallback, members.filter((r) => r.role === "tech-lead"));
   });
   const projectOf = new Map(staffed.map((r) => [r.team, r.project]));
   const engaged = [...new Set([...demanding].map((team) => projectOf.get(team)).filter(Boolean))];
   const engagementRows = engaged
     .filter((project) => new Set(staffed.filter((r) => r.project === project).map((r) => r.team)).size > 1)
-    .map((project) => {
+    .flatMap((project) => {
       const team = `${project} / ${ENGAGEMENT}`;
-      return row(team, targets.get(team) ?? "comprehensive", staffed.filter((r) => r.project === project && r.engagement_lead));
+      return techLeadRows(quarter, team, targets.get(team) ?? [{ method: "comprehensive", count: 1 }], staffed.filter((r) => r.project === project && r.engagement_lead));
     });
   return [...teamRows, ...engagementRows];
 }
@@ -452,7 +461,8 @@ export function buildModel({ demand: answers, assessments, activity: logged, sta
   // Tech leadership, derived from the staffing: see techLeadDemand. Only when the staffing export carries roles.
   const techLeads = !staffing.some((r) => r.role) ? [] : quarters.flatMap((q) => techLeadDemand(
     q, rosterAt(q), new Set(translated.filter((r) => r.quarter === q).map((r) => r.team)),
-    new Map(planOf(q, "tech-lead").map((r) => [r.subject, r.method])),
+    // Rows written before co-leads existed carry no count: one lead.
+    new Map([...Map.groupBy(planOf(q, "tech-lead"), (r) => r.subject)].map(([team, rs]) => [team, rs.map((r) => ({ method: r.method, count: r.value === "" || r.value == null ? 1 : Number(r.value) }))])),
   ));
   const demand = [...translated, ...techLeads];
   const headcount = scoped(roster).length;
@@ -497,8 +507,12 @@ export function buildModel({ demand: answers, assessments, activity: logged, sta
   const peopleLeadership = (q) => {
     const staffed = rosterAt(q);
     const planned = {};
+    // New engineers the discipline head expects, per level, are led too. Not the per-area adjustments: one person
+    // can count in several areas, so their sum would count them twice.
+    const plannedAt = (level) => sum(planOf(q, "new-people").filter((a) => Number(a.subject) === level).map((a) => Number(a.value)));
     for (const r of planOf(q, "people-lead")) {
-      const reports = staffed.filter((p) => Number(p.level) === Number(r.subject)).length;
+      const level = Number(r.subject);
+      const reports = Math.max(0, staffed.filter((p) => Number(p.level) === level).length + plannedAt(level));
       planned[METHODS[r.method]] = (planned[METHODS[r.method]] ?? 0) + Math.ceil((reports / Number(r.value)) * 4) / 4;
     }
     const leads = new Set(staffed.map((p) => p.people_lead).filter(Boolean));

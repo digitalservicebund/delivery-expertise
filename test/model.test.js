@@ -261,6 +261,28 @@ test("a tech lead at the level needed is well covered; one below it only covered
   assert.ok(!lead.notes.some((n) => n.text.includes("P / Engagement")));
 });
 
+test("the plan sets tech leads per team: co-leads at several working methods, or none", () => {
+  const person = (id, team, o = {}) => ({ quarter: "2026-Q1", person: id, project: team, team, ...o });
+  const staffing = [
+    person("a1", "A", { role: "tech-lead", level: "5" }), person("a2", "A", { role: "tech-lead", level: "3" }), person("a3", "A"),
+    person("b1", "B", { role: "tech-lead", level: "4" }),
+    person("c1", "C"),
+  ];
+  const plan = [
+    { quarter: "2026-Q1", kind: "tech-lead", subject: "A", method: "strategic", value: "1" },
+    { quarter: "2026-Q1", kind: "tech-lead", subject: "A", method: "conceptual", value: "2" },
+    { quarter: "2026-Q1", kind: "tech-lead", subject: "B", method: "", value: "0" },
+  ];
+  const demand = ["A", "B", "C"].map((team) => ask("operative", "1", "adequate", { team }));
+  const lead = buildModel({ demand, assessments: [], activity: [], staffing, plan }).expertise.find((e) => e.name === TECH_LEAD).current;
+  const at = (level) => lead.levels.find((l) => l.level === level);
+  // A's level 5 lead fills the strategic slot; the conceptual pair has one lead below level and one missing.
+  assert.deepEqual(at(5).teams.map((t) => [t.team, t.coverage]), [["A", "adequate"]]);
+  assert.deepEqual(at(4).teams.map((t) => [t.team, t.coverage]).sort(), [["A", "under"], ["C", "under"]]); // C keeps the default
+  assert.equal(at(4).demand, 3);
+  assert.ok(!lead.levels.some((l) => l.teams.some((t) => t.team === "B"))); // B needs none
+});
+
 test("the discipline plan adds and removes demand, only without a filter", () => {
   const plan = [
     { quarter: "2026-Q1", kind: "adjust", subject: "X", method: "operative", value: -1, reason: "Winding down" },
@@ -282,6 +304,19 @@ test("people leadership demand follows headcount and the discipline head's ratio
   const conceptual = m.expertise.find((e) => e.name === PEOPLE_LEAD).current.levels[1];
   assert.equal(conceptual.demand, 2); // six level 3 reports at three per lead
   assert.equal(conceptual.ratings, "short"); // one strategic lead covers one conceptual slot from above
+});
+
+test("new engineers the discipline head expects add to the people being led; per-area adjustments don't, as they overlap", () => {
+  const staffing = ["a", "b", "c"].map((person) => ({ quarter: "2026-Q1", person, team: "T", project: "T", level: 3 }));
+  const plan = [
+    { quarter: "2026-Q1", kind: "people-lead", subject: 3, method: "conceptual", value: 3 },
+    // Two areas of +2 each, but the same two people: two new engineers, not four.
+    { quarter: "2026-Q1", kind: "adjust", subject: "AI", method: "operative", value: 2, reason: "Business development" },
+    { quarter: "2026-Q1", kind: "adjust", subject: "Data", method: "operative", value: 2, reason: "Business development" },
+    { quarter: "2026-Q1", kind: "new-people", subject: 3, method: "", value: 3 },
+  ];
+  const m = buildModel({ demand: [ask("operative", "1")], assessments: [], activity: [], staffing, plan });
+  assert.equal(m.expertise.find((e) => e.name === PEOPLE_LEAD).current.levels[1].demand, 2); // (3 + 3) / 3
 });
 
 test("domain expertise is matched per domain and charted as one item", () => {
