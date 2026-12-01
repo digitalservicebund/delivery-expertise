@@ -10,7 +10,7 @@
   "author": "Mike Pierce <mike.pierce@digitalservice.bund.de>",
   "homepage": "https://github.com/digitalservicebund/delivery-expertise#readme",
   "devDependencies": {
-    "@commitlint/cli": "^21.0.1",
+    "@commitlint/cli": "^21.3.0",
     "@commitlint/config-conventional": "^21.0.1",
     "lefthook": "^2.1.8"
   },
