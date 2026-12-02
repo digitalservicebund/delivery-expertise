@@ -325,19 +325,23 @@ const COMPARE_PROJECTS = `=LET(fb_rows, FILTER('findings-buckets'!A2:F, 'finding
   vote_count, ${votesFor},
   VSTACK(${row(["bucket", "project teams", "on the projects' list", "poll answers", "% of project demand", "% of poll answers"])},
     SORT(HSTACK(key_list, team_count, on_list, vote_count, ${percentOf("team_count")}, ${percentOf("vote_count")}), 2, FALSE, 4, FALSE)))`;
-// Reveal: the discipline plan next to the poll's predictions of it.
-const COMPARE_DISCIPLINE = `=LET(dl_rows, IFERROR(FILTER('discipline-list'!A2:E, 'discipline-list'!A2:A <> ""), ${row(["", "", "", "", "0"])}),
-  dl_bucket, CHOOSECOLS(dl_rows, 2), dl_reason, CHOOSECOLS(dl_rows, 4), dl_value, IFERROR(VALUE(CHOOSECOLS(dl_rows, 5)), 0),
-  ${answered(QUESTIONS.discipline)},
-  ${KEYS_WITHOUT_UNSURE("dl_bucket")},
-  key_change, MAP(key_list, LAMBDA(the_key, SUM((dl_bucket = the_key) * dl_value))),
-  key_plan, MAP(key_change, LAMBDA(the_change, IF(the_change > 0, "growing", IF(the_change < 0, "winding down", "")))),
-  key_reasons, MAP(key_list, LAMBDA(the_key, IFERROR(TEXTJOIN(", ", TRUE, UNIQUE(FILTER(dl_reason, dl_bucket = the_key))), ""))),
-  vote_count, ${votesFor},
-  change_total, SUM(ABS(key_change)),
-  VSTACK(${row(["bucket", "discipline plan", "reasons", "headcount change", "poll answers", "% of planned change", "% of poll answers"])},
-    SORT(HSTACK(key_list, key_plan, key_reasons, key_change, vote_count,
-      IF(change_total = 0, 0, ROUND(100 * key_change / change_total, 1)), ${percentOf("vote_count")}), 4, FALSE, 5, FALSE)))`;
+// How many buckets each side of compare-discipline ranks.
+const RANKED = 5;
+// For the slides, A1:C6 goes in a table chart added by hand (Insert > Chart > Table): the Sheets API can't make one.
+// Reveal: leadership's top growth buckets next to the poll's top predictions, ranked by answers. Ranks only: the two
+// sides count different things, so their numbers don't compare. Leadership's ranking is typed by hand into B2:B6, in
+// order: set-up writes only its header, so a re-run keeps it. Unsure or ungrouped answers name no bucket; ties go
+// alphabetically.
+export const DISCIPLINE_CELLS = { leadership: "B1", poll: "C1" };
+export const LEADERSHIP_HEADER = "leadership top 5";
+const COMPARE_DISCIPLINE_RANKS = `=VSTACK("rank", SEQUENCE(${RANKED}))`;
+const COMPARE_DISCIPLINE_POLL = `=LET(${answered(QUESTIONS.discipline)},
+  poll_keys, UNIQUE(ans_bucket),
+  poll_count, MAP(poll_keys, LAMBDA(the_key, SUM(IF(ans_bucket = the_key, 1, 0)))),
+  poll_sorted, SORT(HSTACK(poll_keys, poll_count), 2, FALSE, 1, TRUE),
+  poll_name, CHOOSECOLS(poll_sorted, 1),
+  poll_top, IFERROR(FILTER(poll_name, poll_name <> "", poll_name <> ${quote(UNSURE)}, poll_name <> "(not grouped yet)"), "(no answers yet)"),
+  VSTACK("what you predicted", MAP(SEQUENCE(${RANKED}), LAMBDA(the_rank, IFERROR(INDEX(poll_top, the_rank, 1), "")))))`;
 export const DIRECTION_GROUPS = ["on the projects' list and in the strategic growth areas", "on the projects' list only", "in the strategic growth areas only", "on neither", "don't know yet", "not grouped yet"];
 // What the direction counts, grid and treemap show: "don't know yet" says nothing about where people want to go.
 const SHOWN_GROUPS = DIRECTION_GROUPS.filter((g) => g !== DIRECTION_GROUPS[4]);
@@ -346,7 +350,7 @@ const SHOWN_GROUPS = DIRECTION_GROUPS.filter((g) => g !== DIRECTION_GROUPS[4]);
 // compare-direction formulas.
 const DIRECTION_PRELUDE = `${answered(QUESTIONS.direction)},
   on_projects, IFERROR(FILTER('compare-projects'!A2:A, 'compare-projects'!C2:C = "yes"), ""),
-  on_discipline, IFERROR(FILTER('compare-discipline'!A2:A, 'compare-discipline'!B2:B = "growing"), ""),
+  on_discipline, IFERROR(FILTER('compare-discipline'!B2:B${1 + RANKED}, 'compare-discipline'!B2:B${1 + RANKED} <> ""), ""),
   ans_group, MAP(ans_bucket, LAMBDA(the_key, IF(the_key = ${quote(UNSURE)}, ${quote(DIRECTION_GROUPS[4])}, IF(the_key = "(not grouped yet)", ${quote(DIRECTION_GROUPS[5])},
     LET(in_p, ISNUMBER(XMATCH(the_key, on_projects)), in_d, ISNUMBER(XMATCH(the_key, on_discipline)),
       IF(AND(in_p, in_d), ${quote(DIRECTION_GROUPS[0])}, IF(in_p, ${quote(DIRECTION_GROUPS[1])}, IF(in_d, ${quote(DIRECTION_GROUPS[2])}, ${quote(DIRECTION_GROUPS[3])})))))))),
@@ -428,7 +432,6 @@ export function presentationLayout(aggregateId, responsesTab, disciplineId = "")
     "discipline-by-method": DISCIPLINE_BY_METHOD,
     answers: answersFormula(responsesTab),
     "compare-projects": COMPARE_PROJECTS,
-    "compare-discipline": COMPARE_DISCIPLINE,
   };
   return {
     ...Object.fromEntries(IMPORTS.map((tab) => [tab, { formula: importFormula(aggregateId, tab) }])),
@@ -439,6 +442,15 @@ export function presentationLayout(aggregateId, responsesTab, disciplineId = "")
     // H1 held the access cell before the table grew to column H: emptied so the table can spill over it.
     "findings-methods": { formula: arrayFormula(findingsMethods(disciplineId)), cells: { H1: "", J1: "", [STAFFING_ACCESS_CELL]: staffingAccess(disciplineId), [WEIGHTS_CHART_CELL]: WEIGHTS_CHART_DATA } },
     "answer-mapping": { formula: arrayFormula(ANSWER_MAPPING) },
+    "compare-discipline": {
+      formula: arrayFormula(COMPARE_DISCIPLINE_RANKS),
+      cells: {
+        [DISCIPLINE_CELLS.leadership]: LEADERSHIP_HEADER,
+        [DISCIPLINE_CELLS.poll]: arrayFormula(COMPARE_DISCIPLINE_POLL),
+        // The slope chart's data used to start here; emptied so nothing stale is left beside the table.
+        E1: "",
+      },
+    },
     "compare-direction": {
       formula: arrayFormula(COMPARE_DIRECTION),
       cells: { [DIRECTION_CELLS.grid]: arrayFormula(DIRECTION_GRID), [DIRECTION_CELLS.treemap]: arrayFormula(DIRECTION_TREEMAP) },
@@ -527,7 +539,6 @@ export const CHARTS = [
   { section: 4, tab: "discipline-by-method", title: "Planned headcount change by working method", label: 0, values: [1, 2, 3, 4], rows: 21, axis: "people", at: [6, 0], colors: METHOD_BLUES },
   // Prediction against reality, each side as a share of its own total, side by side on one axis.
   { section: 5, tab: "compare-projects", title: "What projects need vs what you predicted (% of each side's total)", label: 0, values: [4, 5], rows: 21, axis: "% of total", at: [7, 0], colors: [BLUE, ORANGE], stacked: false, height: 560 },
-  { section: 5, tab: "compare-discipline", title: "Strategic growth areas vs what you predicted (% of each side's total)", label: 0, values: [5, 6], rows: 21, axis: "% of total", at: [8, 0], colors: [BLUE, ORANGE], stacked: false, height: 560 },
   // Below the counts and the 2×2 grid, which take A1:F7.
   { section: 5, tab: "compare-direction", title: "Where you want to grow", label: 0, value: 1, rows: 6, axis: "people", at: [0, 9], color: ORANGE },
   // Groups as blocks, the answers in them as boxes sized by people. Reads the treemap data in H:K.
@@ -574,6 +585,11 @@ function treemapSpec(chart, sheetId) {
 // A chart with values (several columns) and colors has one series per column, with a legend, stacked unless
 // stacked is false (side by side, to compare). Stacked segments carry no value labels, which would crowd; the table
 // beside it has the numbers.
+// A bar's label: its value, or the text in chart.labels' column for that series (a rank such as "#1").
+const dataLabelOf = (chart, i, sheetId) => (chart.labels
+  ? { type: "CUSTOM", placement: "ABOVE", customLabelData: { sourceRange: columnRange(sheetId, chart.rows, chart.labels[i], chart.from) } }
+  : { type: "DATA" });
+
 export function chartSpec(chart, sheetId) {
   if (chart.kind === "treemap") return treemapSpec(chart, sheetId);
   const type = chart.type ?? "BAR";
@@ -585,16 +601,17 @@ export function chartSpec(chart, sheetId) {
     title: chart.title,
     basicChart: {
       chartType: type,
-      legendPosition: values.length > 1 ? "BOTTOM_LEGEND" : "NO_LEGEND",
+      legendPosition: values.length > 1 && chart.legend !== false ? "BOTTOM_LEGEND" : "NO_LEGEND",
       headerCount: 1,
       ...(stacked ? { stackedType: "STACKED" } : {}),
-      axis: [{ position: valueAxis, title: chart.axis }],
+      axis: [{ position: valueAxis, title: chart.axis, ...(chart.window ? { viewWindowOptions: { viewWindowMode: "EXPLICIT", viewWindowMin: chart.window[0], viewWindowMax: chart.window[1] } } : {}) }],
       domains: [{ domain: { sourceRange: columnRange(sheetId, chart.rows, chart.label, chart.from) } }],
       series: values.map((value, i) => ({
         series: { sourceRange: columnRange(sheetId, chart.rows, value, chart.from) },
         targetAxis: valueAxis,
         colorStyle: { rgbColor: rgb(colors[i]) },
-        ...(stacked ? {} : { dataLabel: { type: "DATA" } }),
+        ...(stacked ? {} : { dataLabel: dataLabelOf(chart, i, sheetId) }),
+        ...(type === "LINE" ? { pointStyle: { shape: "CIRCLE", size: 8 } } : {}),
       })),
     },
   };
@@ -610,6 +627,9 @@ const RETIRED = [
   ["compare-projects", "What you predicted projects need: poll answers"],
   ["compare-discipline", "What the discipline plans: headcount change"],
   ["compare-discipline", "What you predicted we'll need: poll answers"],
+  ["compare-discipline", "Strategic growth areas vs what you predicted (% of each side's total)"],
+  ["compare-discipline", "Top 5 growth areas: leadership vs what you predicted (#1 = longest bar)"],
+  ["compare-discipline", "Top 5 growth areas: leadership vs what you predicted"],
   ["findings-methods", "People needed per working method (overlapping: one person can count at several)"],
   ["findings-methods", "Work asked for vs engineers we have, by working method (% of each)"],
   ["findings-methods", "Work needed (projects + strategic change) vs engineers we have, by working method (% of each)"],

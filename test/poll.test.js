@@ -99,7 +99,8 @@ test("every chart is on a tab the layout makes; only stacked charts have several
     if (c.kind === "treemap") continue;
     const spec = chartSpec(c, 0).basicChart;
     assert.equal(spec.series.length, c.values?.length ?? 1, c.title);
-    assert.equal(spec.legendPosition, c.values ? "BOTTOM_LEGEND" : "NO_LEGEND", c.title);
+    // The slope chart names its lines on the points instead (legend: false).
+    assert.equal(spec.legendPosition, c.values && c.legend !== false ? "BOTTOM_LEGEND" : "NO_LEGEND", c.title);
   }
 });
 
@@ -191,11 +192,25 @@ test("applying keeps earlier mappings not asked again and replaces the rest", ()
   assert.deepEqual(mappingChanges(before, [before[1]]), []);
 });
 
+test("compare-discipline leaves B2:B6 for leadership's hand-typed top 5 and ranks the poll's top 5 in C", () => {
+  const spec = presentationLayout("agg", null)["compare-discipline"];
+  assert.match(spec.formula, /SEQUENCE\(5\)/);
+  assert.deepEqual(Object.keys(spec.cells), ["B1", "C1", "E1"]);
+  assert.equal(spec.cells.E1, "");
+  assert.doesNotMatch(spec.cells.B1, /^=/);
+  assert.match(spec.cells.C1, /"what you predicted"/);
+  assert.doesNotMatch(spec.cells.C1, /%/);
+  assert.equal(CHARTS.filter((c) => c.tab === "compare-discipline").length, 0);
+});
+
+test("compare-direction takes the strategic growth areas from leadership's typed top 5", () => {
+  assert.match(presentationLayout("agg", null)["compare-direction"].formula, /'compare-discipline'!B2:B6/);
+});
+
 test("compare charts put both sides, as percentages, side by side on one axis", () => {
   const layout = presentationLayout("agg", null);
   assert.match(layout["compare-projects"].formula, /"% of project demand","% of poll answers"/);
-  assert.match(layout["compare-discipline"].formula, /"% of planned change","% of poll answers"/);
-  for (const tab of ["compare-projects", "compare-discipline"]) {
+  for (const tab of ["compare-projects"]) {
     const charts = CHARTS.filter((c) => c.tab === tab);
     assert.equal(charts.length, 1, tab);
     const spec = chartSpec(charts[0], 0).basicChart;
