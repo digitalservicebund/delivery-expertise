@@ -103,7 +103,7 @@ The portal's **Set up offsite poll** button (discipline heads only) builds the f
 
 | Presentation sheet tab | For | Holds |
 |---|---|---|
-| `settings` | All | The quarter (latest the Tech Leads answered for) and how many top buckets count as the projects' list (5). Edit by hand. |
+| `settings` | All | The quarter (latest the Tech Leads answered for). Edit by hand. The projects' list is the top 5 buckets by demand (teams needing them, then people). |
 | `demand`, `plan`, `areas`, `buckets` | All | Imports from the aggregate sheet |
 | `projects` | Section 3 | Demand for the quarter, latest submission per team |
 | `findings-areas`, `findings-buckets`, `findings-methods`, `findings-new-areas` | Section 3 | Areas and buckets by teams, headcount and critical/under, per working method, areas not yet in the list |
@@ -111,6 +111,7 @@ The portal's **Set up offsite poll** button (discipline heads only) builds the f
 | `answers`, `mapping` | Section 5 | Every poll answer with its area and bucket; Gemini's mapping, written by the portal |
 | `answer-mapping` | Section 6 | How each answer, as typed, was assigned to a bucket: the treemap for the "what can I do" slide |
 | `compare-projects`, `compare-discipline`, `compare-direction` | Section 5 | The reveal tables |
+| `direction-venn` | Section 5 | One table per Venn region (A, D, G, J), each pasted into the slides as a table chart |
 
 - [ ] Agree section 4 with discipline leadership, including what's winding down and the reasons.
 - [ ] Fill every **[DATA]** placeholder with counts from the Tech Lead survey.

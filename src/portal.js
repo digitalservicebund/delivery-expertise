@@ -223,7 +223,7 @@ async function setUpPoll(config, t) {
     const { rows: agg } = await readTabs(t, config.sheets.aggregate, ["demand"]);
     const quarter = latestQuarter(agg.demand);
     await replaceTabs(t, sheet, { settings: settingsRows(quarter) });
-    lines.push(`presentation sheet, settings: quarter ${quarter || "(none found, fill it in)"}, the top 5 buckets count as the projects' list. Change either there.`);
+    lines.push(`presentation sheet, settings: quarter ${quarter || "(none found, fill it in)"}, change it there.`);
   } else lines.push(`presentation sheet, settings: kept as they are (${SETTINGS_HEADER.join(", ")}).`);
   // Level weights, in the settings tab beside the other settings: written once, then the discipline heads' to edit.
   // Weights edited in the level-weights tab earlier versions used are carried over.

@@ -96,10 +96,11 @@ export function pollItems() {
 // --- Presentation sheet -------------------------------------------------------------------------------------------
 
 export const SETTINGS_HEADER = ["setting", "value"];
-// B2: the quarter the findings are for. B3: how many of the top buckets count as "the projects' list".
-export const settingsRows = (quarter) => [{ setting: "quarter", value: quarter }, { setting: "projects_top", value: "5" }];
+// B2: the quarter the findings are for.
+export const settingsRows = (quarter) => [{ setting: "quarter", value: quarter }];
 const QUARTER = "'settings'!B2";
-const TOP = "VALUE('settings'!B3)";
+// How many buckets each top list holds: the projects' list (most demand) and leadership's strategic growth areas.
+const RANKED = 5;
 
 const quote = (s) => `"${s.replaceAll('"', '""')}"`;
 const row = (values) => `{${values.map(quote).join(",")}}`;
@@ -186,7 +187,7 @@ const PER_KEY = {
 };
 
 // Findings: buckets by how many teams need them, with headcount and how much of it is short. The rank decides
-// which buckets are "the projects' list" in the comparisons.
+// which buckets are "the projects' list" in the comparisons: the top RANKED.
 // Every bucket shows, a bucket no team asked for with zeros: that is a finding too.
 const FINDINGS_BUCKETS = `=LET(${findingsPrelude("expertise")},
   every_key, VSTACK(IFERROR(bkt_col("bucket"), ""), prj_key),
@@ -317,16 +318,16 @@ const KEYS_WITHOUT_UNSURE = (side) => `key_all, VSTACK(${side}, ans_bucket),
   key_list, UNIQUE(FILTER(key_all, key_all <> "", key_all <> ${quote(UNSURE)}))`;
 
 // Reveal: the projects' answer (findings-buckets) next to the poll's predictions of it.
+// A bucket is on the projects' list when it is in the top RANKED of findings-buckets and some team needs it.
 const COMPARE_PROJECTS = `=LET(fb_rows, FILTER('findings-buckets'!A2:F, 'findings-buckets'!A2:A <> ""), fb_name, CHOOSECOLS(fb_rows, 1),
   ${answered(QUESTIONS.projects)},
   ${KEYS_WITHOUT_UNSURE("fb_name")},
   team_count, MAP(key_list, LAMBDA(the_key, IFNA(XLOOKUP(the_key, fb_name, CHOOSECOLS(fb_rows, 2)), 0))),
-  on_list, MAP(key_list, LAMBDA(the_key, LET(the_rank, IFNA(XLOOKUP(the_key, fb_name, CHOOSECOLS(fb_rows, 6)), 0), IF(AND(the_rank > 0, the_rank <= ${TOP}), "yes", "")))),
+  on_list, MAP(key_list, team_count, LAMBDA(the_key, the_count, LET(the_rank, IFNA(XLOOKUP(the_key, fb_name, CHOOSECOLS(fb_rows, 6)), 0),
+    IF(AND(the_count > 0, the_rank > 0, the_rank <= ${RANKED}), "yes", "")))),
   vote_count, ${votesFor},
   VSTACK(${row(["bucket", "project teams", "on the projects' list", "poll answers", "% of project demand", "% of poll answers"])},
     SORT(HSTACK(key_list, team_count, on_list, vote_count, ${percentOf("team_count")}, ${percentOf("vote_count")}), 2, FALSE, 4, FALSE)))`;
-// How many buckets each side of compare-discipline ranks.
-const RANKED = 5;
 // For the slides, A1:C6 goes in a table chart added by hand (Insert > Chart > Table): the Sheets API can't make one.
 // Reveal: leadership's top growth buckets next to the poll's top predictions, ranked by answers. Ranks only: the two
 // sides count different things, so their numbers don't compare. Leadership's ranking is typed by hand into B2:B6, in
@@ -341,8 +342,9 @@ const COMPARE_DISCIPLINE_POLL = `=LET(${answered(QUESTIONS.discipline)},
   poll_sorted, SORT(HSTACK(poll_keys, poll_count), 2, FALSE, 1, TRUE),
   poll_name, CHOOSECOLS(poll_sorted, 1),
   poll_top, IFERROR(FILTER(poll_name, poll_name <> "", poll_name <> ${quote(UNSURE)}, poll_name <> "(not grouped yet)"), "(no answers yet)"),
-  VSTACK("what you predicted", MAP(SEQUENCE(${RANKED}), LAMBDA(the_rank, IFERROR(INDEX(poll_top, the_rank, 1), "")))))`;
-export const DIRECTION_GROUPS = ["on the projects' list and in the strategic growth areas", "on the projects' list only", "in the strategic growth areas only", "on neither", "don't know yet", "not grouped yet"];
+  VSTACK("what you think will matter", MAP(SEQUENCE(${RANKED}), LAMBDA(the_rank, IFERROR(INDEX(poll_top, the_rank, 1), "")))))`;
+// Worded as the slides say it: the projects' list is the project top 5, the strategic growth areas leadership's top 5.
+export const DIRECTION_GROUPS = ["in both leadership & project top 5", "in project top 5 only", "in leadership top 5 only", "the rest", "don't know yet", "not grouped yet"];
 // What the direction counts, grid and treemap show: "don't know yet" says nothing about where people want to go.
 const SHOWN_GROUPS = DIRECTION_GROUPS.filter((g) => g !== DIRECTION_GROUPS[4]);
 
@@ -370,18 +372,52 @@ const DIRECTION_GRID = `=LET(${DIRECTION_PRELUDE},
       cell_sorted, SORT(HSTACK(cell_buckets, cell_counts), 2, FALSE),
       group_count(one_label) & " people: " & TEXTJOIN(", ", TRUE, CHOOSECOLS(cell_sorted, 1) & " ×" & CHOOSECOLS(cell_sorted, 2)))))),
   VSTACK(
-    ${row(["", "In the strategic growth areas", "Not in the strategic growth areas"])},
-    HSTACK("On the projects' list", cell_text(${quote(DIRECTION_GROUPS[0])}), cell_text(${quote(DIRECTION_GROUPS[1])})),
-    HSTACK("Not on the projects' list", cell_text(${quote(DIRECTION_GROUPS[2])}), cell_text(${quote(DIRECTION_GROUPS[3])})),
+    ${row(["", "In leadership top 5", "Not in leadership top 5"])},
+    HSTACK("In project top 5", cell_text(${quote(DIRECTION_GROUPS[0])}), cell_text(${quote(DIRECTION_GROUPS[1])})),
+    HSTACK("Not in project top 5", cell_text(${quote(DIRECTION_GROUPS[2])}), cell_text(${quote(DIRECTION_GROUPS[3])})),
     ${row(["", "", ""])},
     HSTACK("Not grouped yet", group_count(${quote(DIRECTION_GROUPS[5])}) & " people", "")))`;
 
+// For a Venn diagram built by hand on the slides: one table per region, each pasted in as a table chart (Insert >
+// Chart > Table; the Sheets API can't make one). Each lists the answers (buckets) in it and how many people gave them,
+// most given first. Side by side on the direction-venn tab, a blank column between them.
+export const VENN_TAB = "direction-venn";
+export const VENN_CELLS = ["A1", "D1", "G1", "J1"];
+// Each region's header and its group in DIRECTION_GROUPS, in the order of VENN_CELLS.
+export const VENN_REGIONS = [0, 2, 1, 3].map((group) => [DIRECTION_GROUPS[group], group]);
+const vennRegion = ([header, group]) => `=LET(${DIRECTION_PRELUDE},
+  cell_buckets, IFERROR(UNIQUE(FILTER(ans_bucket, ans_group = ${quote(DIRECTION_GROUPS[group])})), ""),
+  VSTACK(${row([header, "people"])},
+    IF(INDEX(cell_buckets, 1, 1) = "", ${row(["—", ""])}, SORT(HSTACK(cell_buckets,
+      MAP(cell_buckets, LAMBDA(one_bucket, SUM((ans_bucket = one_bucket) * (ans_group = ${quote(DIRECTION_GROUPS[group])}))))), 2, FALSE, 1, TRUE))))`;
+
+// A three-circle Venn diagram as text, for markdown.org's Venn tool (copy the cell, paste it there): leadership's top 5
+// (A), the projects' top 5 (B) and the top 5 of where you want to grow (C), each bucket in the region of the lists it's
+// on. Every bucket is on at least one, so nothing falls outside the circles.
+export const VENN_TEXT_CELL = "M1";
+const VENN_CODES = ["A", "B", "C", "AB", "AC", "BC", "ABC"];
+const VENN_TEXT = `=LET(${answered(QUESTIONS.direction)},
+  lead_list, IFERROR(FILTER('compare-discipline'!B2:B${1 + RANKED}, 'compare-discipline'!B2:B${1 + RANKED} <> ""), ""),
+  proj_list, IFERROR(FILTER('compare-projects'!A2:A, 'compare-projects'!C2:C = "yes"), ""),
+  dir_keys, IFERROR(UNIQUE(FILTER(ans_bucket, ans_bucket <> "", ans_bucket <> ${quote(UNSURE)}, ans_bucket <> "(not grouped yet)")), ""),
+  dir_sorted, CHOOSECOLS(SORT(HSTACK(dir_keys, MAP(dir_keys, LAMBDA(the_key, SUM(--(ans_bucket = the_key))))), 2, FALSE, 1, TRUE), 1),
+  mine_list, FILTER(dir_sorted, SEQUENCE(ROWS(dir_sorted)) <= ${RANKED}),
+  key_all, VSTACK(lead_list, proj_list, mine_list),
+  key_list, UNIQUE(FILTER(key_all, key_all <> "")),
+  on_list, LAMBDA(the_key, the_list, ISNUMBER(XMATCH(the_key, the_list))),
+  key_codes, MAP(key_list, LAMBDA(the_key, IF(on_list(the_key, lead_list), "A", "") & IF(on_list(the_key, proj_list), "B", "") & IF(on_list(the_key, mine_list), "C", ""))),
+  region_line, LAMBDA(the_code, LET(region_keys, IFERROR(FILTER(key_list, key_codes = the_code), ""),
+    IF(INDEX(region_keys, 1, 1) = "", "", "region " & the_code & " """ & TEXTJOIN(", ", TRUE, region_keys) & """"))),
+  TEXTJOIN(CHAR(10), TRUE, VSTACK(${column(["venn", 'title "Where you want to grow"', 'set A "Leadership top 5"', 'set B "Project top 5"', 'set C "Your top 5"'])},
+    MAP(${column(VENN_CODES)}, region_line))))`;
+
 // The treemap's data: the groups under one root, each answer (bucket) under its group, sized by people. Labels carry
 // their count, as the boxes alone don't show it. Colour follows alignment, not size: the darker, the more lists the
-// answer is on (4 both, 3 projects' only, 2 strategic growth areas only, 1 neither, 0 not grouped yet), the same for a group
+// answer is on (4 both, 3 project top 5 only, 2 leadership top 5 only, 1 neither, 0 not grouped yet), the same for a group
 // and its answers. Sheets lays boxes out by size, so this order can't be set; the grid beside it is the ordered view.
 export const TREEMAP_ROOT = "All answers";
-const GROUP_DISPLAY = ["On both", "Projects' list only", "Strategic growth areas only", "On neither", "Not grouped yet"];
+// The groups as the counts name them, capitalised as box labels.
+const GROUP_DISPLAY = SHOWN_GROUPS.map((g) => g[0].toUpperCase() + g.slice(1));
 const GROUP_SCORE = ["4", "3", "2", "1", "0"];
 const DIRECTION_TREEMAP = `=LET(${DIRECTION_PRELUDE},
   key_rows, UNIQUE(FILTER(HSTACK(ans_bucket, ans_group), ans_bucket <> "", ans_group <> ${quote(DIRECTION_GROUPS[4])})),
@@ -449,6 +485,13 @@ export function presentationLayout(aggregateId, responsesTab, disciplineId = "")
         [DISCIPLINE_CELLS.poll]: arrayFormula(COMPARE_DISCIPLINE_POLL),
         // The slope chart's data used to start here; emptied so nothing stale is left beside the table.
         E1: "",
+      },
+    },
+    [VENN_TAB]: {
+      formula: arrayFormula(vennRegion(VENN_REGIONS[0])),
+      cells: {
+        ...Object.fromEntries(VENN_CELLS.slice(1).map((cell, i) => [cell, arrayFormula(vennRegion(VENN_REGIONS[i + 1]))])),
+        [VENN_TEXT_CELL]: arrayFormula(VENN_TEXT),
       },
     },
     "compare-direction": {

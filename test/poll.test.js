@@ -96,6 +96,8 @@ test("every chart is on a tab the layout makes; only stacked charts have several
   const layout = presentationLayout("agg", "Form responses 1");
   for (const c of CHARTS) {
     assert.ok(layout[c.tab], c.tab);
+    // A new tab has 26 columns (A–Z); Sheets rejects a chart anchored beyond them.
+    assert.ok(c.at[0] < 26, `${c.tab}: ${c.title}`);
     if (c.kind === "treemap") continue;
     const spec = chartSpec(c, 0).basicChart;
     assert.equal(spec.series.length, c.values?.length ?? 1, c.title);
@@ -108,7 +110,7 @@ test("compare-direction also holds the 2×2 grid and the treemap's data, which t
   const spec = presentationLayout("agg", null)["compare-direction"];
   assert.deepEqual(Object.keys(spec.cells), ["D1", "H1"]);
   for (const f of Object.values(spec.cells)) assert.match(f, /^=ARRAYFORMULA\(LET\(ans_bucket/);
-  assert.match(spec.cells.D1, /In the strategic growth areas/);
+  assert.match(spec.cells.D1, /In leadership top 5/);
   assert.doesNotMatch(JSON.stringify(spec), /discipline's list/);
   for (const f of [spec.formula, spec.cells.D1]) assert.doesNotMatch(f, /HSTACK\("Don't know yet"|"don't know yet";/);
   assert.match(spec.cells.H1, /ans_group <> "don't know yet"/);
@@ -198,13 +200,33 @@ test("compare-discipline leaves B2:B6 for leadership's hand-typed top 5 and rank
   assert.deepEqual(Object.keys(spec.cells), ["B1", "C1", "E1"]);
   assert.equal(spec.cells.E1, "");
   assert.doesNotMatch(spec.cells.B1, /^=/);
-  assert.match(spec.cells.C1, /"what you predicted"/);
+  assert.match(spec.cells.C1, /"what you think will matter"/);
   assert.doesNotMatch(spec.cells.C1, /%/);
   assert.equal(CHARTS.filter((c) => c.tab === "compare-discipline").length, 0);
 });
 
 test("compare-direction takes the strategic growth areas from leadership's typed top 5", () => {
   assert.match(presentationLayout("agg", null)["compare-direction"].formula, /'compare-discipline'!B2:B6/);
+});
+
+test("the projects' list is the top 5 buckets by demand", () => {
+  const formula = presentationLayout("agg", null)["compare-projects"].formula;
+  assert.match(formula, /the_rank <= 5/);
+  assert.doesNotMatch(formula, /settings'!B3/);
+});
+
+test("direction-venn holds one table per Venn region, in its own block", () => {
+  const spec = presentationLayout("agg", null)["direction-venn"];
+  const formulas = [spec.formula, ...Object.values(spec.cells)];
+  assert.deepEqual(Object.keys(spec.cells), ["D1", "G1", "J1", "M1"]);
+  ["in both leadership & project top 5", "in leadership top 5 only", "in project top 5 only", "the rest"].forEach((region, i) => assert.match(formulas[i], new RegExp(`"${region}","people"`)));
+});
+
+test("direction-venn's M1 writes the three-circle Venn as text for the markdown.org tool", () => {
+  const formula = presentationLayout("agg", null)["direction-venn"].cells.M1;
+  assert.match(formula, /"set A ""Leadership top 5""";"set B ""Project top 5""";"set C ""Your top 5"""/);
+  assert.match(formula, /\{"A";"B";"C";"AB";"AC";"BC";"ABC"\}/);
+  assert.match(formula, /TEXTJOIN\(CHAR\(10\)/);
 });
 
 test("compare charts put both sides, as percentages, side by side on one axis", () => {
