@@ -17,7 +17,7 @@ export const RATINGS = [
 // Levels counted as supply: everything but "Not my area".
 export const SUPPLY_LEVELS = RATINGS.slice(1);
 // Below this many people, a count is left blank so nobody can be singled out.
-export const MIN_GROUP = 3;
+export const MIN_GROUP = 1;
 const RATINGS_SECTION = "Your ratings";
 
 export const FORM_INFO = {
